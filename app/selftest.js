@@ -638,6 +638,25 @@ const iosFail = [];
 if (!/function nativeUsbAvailable\(\) \{\s*(\/\/[^\n]*\n\s*)*return nativePlatform\(\) === 'android'/.test(appSrc)) iosFail.push('native USB no longer limited to Android');
 if (!/function bleInit\(\) \{[\s\S]{0,300}?BleClient\.initialize\(\{ androidNeverForLocation: true \}\)[\s\S]{0,200}?!== 'ios'\) return init\(\);\s*if \(!bleInitDone\)/.test(appSrc)) iosFail.push('bleInit no longer initializes once on iOS');
 if (/await window\.BleClient\.initialize\(/.test(appSrc)) iosFail.push('a BLE path calls BleClient.initialize directly instead of bleInit()');
+// ios.includePlugins is an allowlist: it keeps the usb-serial plugin out of
+// the iOS build, whose Package.swift names its product CapacitorUsbSerial while
+// cap sync asks for LeeskiesCapacitorUsbSerial, so Xcode cannot resolve it. A
+// plugin added to package.json but not to this list would be left out of iOS
+// without a word, so every other plugin dependency must be listed.
+{
+    const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
+    const cap = JSON.parse(readFileSync(new URL('./capacitor.config.json', import.meta.url), 'utf8'));
+    const listed = (cap.ios && cap.ios.includePlugins) || [];
+    const notPlugins = ['@capacitor/core', '@capacitor/android', '@capacitor/ios', 'leaflet'];
+    for (const dep of Object.keys(pkg.dependencies || {})) {
+        if (notPlugins.includes(dep)) continue;
+        if (dep === '@leeskies/capacitor-usb-serial') {
+            if (listed.includes(dep)) iosFail.push('usb-serial is back in ios.includePlugins (breaks the Xcode package resolve)');
+        } else if (!listed.includes(dep)) {
+            iosFail.push(dep + ' missing from ios.includePlugins (left out of the iOS build)');
+        }
+    }
+}
 if (iosFail.length) { console.log('FAIL: iOS platform checks:', iosFail); process.exit(1); }
 console.log('[signalsweep self-test] iOS platform checks intact: ok');
 
