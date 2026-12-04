@@ -284,7 +284,9 @@ front until the download finishes.
 There is no App Store or TestFlight build. You need:
 
 - **A Mac with a current Xcode.** Xcode only runs on macOS. On Linux or Windows
-  you can still change the app and run `npx cap sync ios`, but not compile it.
+  you can still change the app and run `npx cap sync ios`; the `ios` workflow
+  in GitHub Actions then compiles it on a macOS runner (unsigned, for the
+  simulator), so an iOS build error shows up without a Mac.
 - **An Apple ID** to sign it. A free one works, but the app then stops starting
   after **7 days** and has to be installed again from Xcode. A paid Apple
   Developer Program membership gives one-year provisioning and TestFlight.
