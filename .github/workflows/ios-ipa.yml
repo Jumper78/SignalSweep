@@ -1,0 +1,81 @@
+# Builds an UNSIGNED .ipa for real iPhones, for sideloading with SideStore or
+# AltStore, which re-sign it on the phone with a free Apple ID (7 days).
+#
+# Fork-only: this lives on its own branch and is not part of the upstream
+# iOS PR. No secrets, no signing material, no upload anywhere but the run's
+# own artifact.
+name: ios-ipa
+
+on:
+  push:
+    branches: [claude/signalsweep-ios-ipa]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Build web app and sync iOS
+        working-directory: app
+        run: |
+          npm ci
+          npm run build
+          npx cap sync ios
+
+      # iphoneos, not the simulator: a simulator build does not run on a phone.
+      # CODE_SIGNING_ALLOWED=NO leaves the binary unsigned; the sideloading
+      # tool signs it with the user's own Apple ID.
+      - name: Build for iPhone (Release, unsigned)
+        working-directory: app/ios/App
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      # An .ipa is a zip with the app under Payload/.
+      - name: Package .ipa
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/App.app"
+          test -d "$APP"
+          OUT="$RUNNER_TEMP/ipa"
+          mkdir -p "$OUT/Payload"
+          cp -R "$APP" "$OUT/Payload/"
+          NAME="SignalSweep-unsigned-${GITHUB_SHA::7}.ipa"
+          (cd "$OUT" && zip -qry "$NAME" Payload && shasum -a 256 "$NAME" > "$NAME.sha256")
+          echo "IPA=$OUT/$NAME" >> "$GITHUB_ENV"
+          lipo -info "$APP/App"
+          cat "$OUT/$NAME.sha256"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: SignalSweep-unsigned-ipa
+          path: |
+            ${{ env.IPA }}
+            ${{ env.IPA }}.sha256
+          retention-days: 14
+          if-no-files-found: error
