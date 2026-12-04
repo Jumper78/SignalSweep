@@ -54,6 +54,9 @@ One app, two ways to run it:
 - **On Android.** The same app as an APK, over Bluetooth or a USB cable. Grab
   it from [Releases](https://github.com/B0z0dcl0wn/SignalSweep/releases/latest)
   or let `install.py` put it on the phone.
+- **On iPhone.** The same app, over Bluetooth only: iOS gives apps no way to
+  use a USB serial cable. There is no App Store listing; you build and sign it
+  yourself on a Mac, see [Building for iOS](docs/README-full.md#building-for-ios).
 
 And you don't need either one: the board beeps on its own.
 
@@ -135,7 +138,7 @@ Mute any category you don't care about. It's still detected and listed, just qui
 | **Alerts** | Passive buzzer (four patterns, three volumes) and an addressable LED bar |
 | **Storage** | microSD for session logs and packet captures, plus an alert log on the board itself |
 | **Power** | USB-C: a phone, a car port or any battery bank |
-| **App** | Android (APK), or Chrome / Edge on a desktop |
+| **App** | Android (APK), iPhone (build it yourself, Bluetooth only), or Chrome / Edge on a desktop |
 | **Firmware** | Open source, GPL-3.0. Flashed and updated from a browser tab |
 
 ## What it won't do

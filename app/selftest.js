@@ -623,11 +623,42 @@ if (!/function onDeviceDisconnected\(\)[\s\S]{0,1200}?if \(capturing\) capAbort\
 // Back used to exitApp(): the page died, the BLE link and USB port did not, and
 // the reopened app could not re-adopt them (reconcile queried before initialize).
 if (/addListener\('backButton'[^\n]*exitApp/.test(appSrc)) usbFail.push('back button finishes the Activity again (exitApp)');
-if (!/async function reconcileConnection\(\) \{(?:(?!getConnectedDevices)[\s\S])*?BleClient\.initialize\(/.test(appSrc)) usbFail.push('reconcileConnection queries BLE before initialize()');
+if (!/async function reconcileConnection\(\) \{(?:(?!getConnectedDevices)[\s\S])*?(?:BleClient\.initialize|bleInit)\(/.test(appSrc)) usbFail.push('reconcileConnection queries BLE before initialize()');
 if (!/async function teardownUsb\(\) \{[\s\S]{0,400}?usbRawQueue = \[\];/.test(appSrc)) usbFail.push('teardownUsb no longer drops queued chunks (stale push repaints a disconnected strip)');
 if (!/if \(document\.hidden\) setTimeout\(drainUsbQueue/.test(appSrc)) usbFail.push('USB drain relies on rAF alone (never runs with the screen off)');
 if (usbFail.length) { console.log('FAIL: USB connect/capture recovery:', usbFail); process.exit(1); }
 console.log('[signalsweep self-test] USB connect/capture recovery intact: ok');
+
+// iOS. The same native build runs there, so the platform checks have to be the
+// right ones: the USB plugin ships an iOS stub that rejects every call (so
+// "window.UsbSerial exists" offered a cable button that can only fail), and
+// iOS builds a new CBCentralManager on every initialize() (so re-initializing
+// on each resume strands the peripherals the plugin knows).
+const iosFail = [];
+if (!/function nativeUsbAvailable\(\) \{\s*(\/\/[^\n]*\n\s*)*return nativePlatform\(\) === 'android'/.test(appSrc)) iosFail.push('native USB no longer limited to Android');
+if (!/function bleInit\(\) \{[\s\S]{0,300}?BleClient\.initialize\(\{ androidNeverForLocation: true \}\)[\s\S]{0,200}?!== 'ios'\) return init\(\);\s*if \(!bleInitDone\)/.test(appSrc)) iosFail.push('bleInit no longer initializes once on iOS');
+if (/await window\.BleClient\.initialize\(/.test(appSrc)) iosFail.push('a BLE path calls BleClient.initialize directly instead of bleInit()');
+// ios.includePlugins is an allowlist: it keeps the usb-serial plugin out of
+// the iOS build, whose Package.swift names its product CapacitorUsbSerial while
+// cap sync asks for LeeskiesCapacitorUsbSerial, so Xcode cannot resolve it. A
+// plugin added to package.json but not to this list would be left out of iOS
+// without a word, so every other plugin dependency must be listed.
+{
+    const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
+    const cap = JSON.parse(readFileSync(new URL('./capacitor.config.json', import.meta.url), 'utf8'));
+    const listed = (cap.ios && cap.ios.includePlugins) || [];
+    const notPlugins = ['@capacitor/core', '@capacitor/android', '@capacitor/ios', 'leaflet'];
+    for (const dep of Object.keys(pkg.dependencies || {})) {
+        if (notPlugins.includes(dep)) continue;
+        if (dep === '@leeskies/capacitor-usb-serial') {
+            if (listed.includes(dep)) iosFail.push('usb-serial is back in ios.includePlugins (breaks the Xcode package resolve)');
+        } else if (!listed.includes(dep)) {
+            iosFail.push(dep + ' missing from ios.includePlugins (left out of the iOS build)');
+        }
+    }
+}
+if (iosFail.length) { console.log('FAIL: iOS platform checks:', iosFail); process.exit(1); }
+console.log('[signalsweep self-test] iOS platform checks intact: ok');
 
 // Alert log. The 16-byte record is a wire contract between alert_log.h and the
 // parser in app.js, and the whole design rests on two things the compiler

@@ -18,6 +18,14 @@ import 'leaflet/dist/leaflet.css';
 // records which areas you downloaded, which is the sort of trail this app
 // exists to not keep.
 window.Capacitor = Capacitor;
+// The iOS WebView runs under the notch and the home indicator. The page
+// already pads with env(safe-area-inset-*), but WebKit reports those insets
+// only with viewport-fit=cover. Set here, for iOS alone, so the Android
+// WebView and the browser keep exactly the viewport they had.
+if (Capacitor.getPlatform() === 'ios') {
+    const vp = document.querySelector('meta[name="viewport"]');
+    if (vp && !/viewport-fit/.test(vp.content)) vp.content += ', viewport-fit=cover';
+}
 window.BleClient = BleClient;
 window.Geolocation = Geolocation;
 window.App = App;

@@ -4,6 +4,20 @@ All notable changes to SignalSweep are recorded here.
 
 ## [Unreleased]
 
+### Added -- The app on iPhone (Bluetooth only, build it yourself)
+
+The Capacitor app now has an iOS platform (`app/ios/`, Swift Package Manager, `@capacitor/ios` pinned to the 8.5 the Android build already uses). It does everything over Bluetooth LE. There is no App Store or TestFlight build: you build and sign it on a Mac, see *Building for iOS* in `docs/README-full.md`.
+
+- **No USB cable on iOS.** iOS gives apps no access to a generic CDC/ACM serial device, only to MFi accessories. The usb-serial plugin ships an iOS stub that rejects every call, so `window.UsbSerial` exists there and `nativeUsbAvailable()` used to say yes: the iPhone would have offered a cable button that could only fail. The check is now `getPlatform() === 'android'`, and iOS hides the button and its "Not Supported" row.
+- **Trap: on iOS `BleClient.initialize()` is not idempotent.** Every call builds a new `CBCentralManager`, and the peripherals the plugin already knows belong to the old one. The app called it on every Connect and on every return to the foreground (`reconcileConnection`), harmless on Android, and on iOS that strands the link it just re-adopted. `bleInit()` keeps the first successful initialize on iOS; Android calls through as before.
+- **Trap: the usb-serial plugin breaks the iOS package resolve.** Its `Package.swift` names the product `CapacitorUsbSerial`, but `cap sync` derives `LeeskiesCapacitorUsbSerial` from the npm name, and Xcode stops with "product not found". `capacitor.config.json` now lists the iOS plugins in `ios.includePlugins`, which leaves it out of iOS only; Android still gets all six. `selftest.js` fails if a plugin dependency is missing from that list.
+- **The remembered board is a UUID on iOS, not a MAC.** The app only stores it and hands it back to the plugin; it is never shown or compared, so nothing depends on it being an address.
+- **No background mode.** Like the Android app, which runs no foreground service, the iOS app declares no `bluetooth-central`: in the background it is suspended and the board carries on beeping alone. Info.plist asks for Bluetooth, the camera and when-in-use location with strings that say each is one-shot and explicit; there is no background or "Always" location.
+- **Exports reach the Files app.** Documents is shared (`UIFileSharingEnabled`, `LSSupportsOpeningDocumentsInPlace`), so logs, SD downloads and the evidence bundle appear under *On My iPhone › SignalSweep*.
+- **Safe area.** `main.js` adds `viewport-fit=cover` on iOS only, so WebKit reports the insets, and the page top and the toast add `env(safe-area-inset-top)`, which is 0 everywhere else.
+- iOS wording where Android's would mislead: a refused Bluetooth permission, and Location Services switched off now reads "Location is off" instead of a cold lock that never ends.
+- The web app and a simulated Android bridge render pixel-identical before and after. `selftest.js` pins the three platform checks. Not yet run on a real iPhone.
+
 ### Changed -- Credits wording
 
 - Updated how the credits, the README and the flasher page describe Colonel

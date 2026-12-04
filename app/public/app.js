@@ -1995,6 +1995,15 @@
                 setGpsState('locating');
                 const done = (pos) => { setGpsState('fix', pos.coords.accuracy); ok(pos); };
                 const failed = (err) => {
+                    // iOS has no isLocationEnabled() to ask first (below), so
+                    // Location Services switched off arrives here as an error.
+                    // It is the same dead end as on Android: say so.
+                    if (nativePlatform() === 'ios' && err && err.code === 'OS-PLUG-GLOC-0007') {
+                        setGpsState('sysoff');
+                        showToast('Location is off. Turn on Location Services in Settings, then try again.', 'alert');
+                        reject(err);
+                        return;
+                    }
                     // A refused permission and a cold lock that timed out need
                     // opposite responses: one is a settings problem, the other
                     // is worth standing still outside for another few seconds.
@@ -4192,6 +4201,28 @@
         // =====================================================================
         //  BLE / Serial transport  (preserved from the original app)
         // =====================================================================
+        // The native app runs on Android and on iOS. isNativePlatform() is true
+        // on both; what differs is the plugin underneath, so the few places that
+        // care ask which one this is.
+        function nativePlatform() {
+            return (window.Capacitor && window.Capacitor.isNativePlatform())
+                ? window.Capacitor.getPlatform() : null;
+        }
+
+        // On iOS every initialize() builds a new CBCentralManager, and the
+        // peripherals the plugin already knows belong to the old one: the next
+        // connect or write on them can fail, and the link they carried can drop
+        // with the old manager. app.js initializes on every Connect and every
+        // resume, which is harmless on Android, so iOS keeps the first one. A
+        // failure (Bluetooth access refused) is not kept.
+        let bleInitDone = null;
+        function bleInit() {
+            const init = () => window.BleClient.initialize({ androidNeverForLocation: true });
+            if (nativePlatform() !== 'ios') return init();
+            if (!bleInitDone) bleInitDone = init().catch((e) => { bleInitDone = null; throw e; });
+            return bleInitDone;
+        }
+
         let bleDevice = null;
         let gattServer = null;
         let rxCharacteristic = null;
@@ -4235,6 +4266,14 @@
             } else {
                 serialBadge.className = 'api-badge warn'; serialBadge.textContent = 'Not Supported';
                 if (serialBtn) serialBtn.hidden = true;
+            }
+            // On an iPhone the cable is not missing, it does not exist: drop the
+            // red "Not Supported" row, and say so once instead of explaining
+            // the Android and desktop cable paths.
+            if (nativePlatform() === 'ios') {
+                if (serialBadge.parentElement) serialBadge.parentElement.hidden = true;
+                const apiNote = document.getElementById('connApiNote');
+                if (apiNote) apiNote.textContent = 'On iPhone the board connects over Bluetooth only: iOS does not let apps use a USB serial cable.';
             }
         }
 
@@ -4369,7 +4408,7 @@
         async function connectNativeBluetooth() {
             setConnState('warn', 'Connecting…');
             try {
-                await window.BleClient.initialize({ androidNeverForLocation: true });
+                await bleInit();
                 // With the radio off the picker just scans nothing and shows an
                 // empty list, with no hint why. Ask Android to turn it on (its
                 // own one-tap dialog); if that is refused or unavailable, open
@@ -4418,7 +4457,9 @@
                 // every Connect failed with a raw "Permission denied." The only
                 // way back is the app's own settings page.
                 if (/permission/i.test(msg)) {
-                    showToast('SignalSweep needs the Nearby devices permission. Allow it, then tap Connect.', 'alert');
+                    showToast(nativePlatform() === 'ios'
+                        ? 'SignalSweep needs Bluetooth access. Allow it in Settings, then tap Connect.'
+                        : 'SignalSweep needs the Nearby devices permission. Allow it, then tap Connect.', 'alert');
                     try { await window.BleClient.openAppSettings(); } catch (e) {}
                     return;
                 }
@@ -4445,7 +4486,7 @@
             try {
                 // Without this, the connected-devices query throws "Bluetooth LE not
                 // initialized" on every fresh page, which is how the bug hid.
-                await window.BleClient.initialize({ androidNeverForLocation: true });
+                await bleInit();
                 const connected = await window.BleClient.getConnectedDevices([NUS_SERVICE_UUID]);
                 const device = connected && connected[0];
                 if (device) {
@@ -4572,8 +4613,11 @@
             if (usbRawQueue.length) scheduleUsbDrain();   // more arrived while draining
         }
 
+        // Android only. iOS gives apps no access to a generic USB serial device
+        // (only MFi accessories), and the plugin's iOS build is a stub that
+        // rejects every call -- so window.UsbSerial exists there and is no test.
         function nativeUsbAvailable() {
-            return !!(window.Capacitor && window.Capacitor.isNativePlatform() && window.UsbSerial);
+            return nativePlatform() === 'android' && !!window.UsbSerial;
         }
 
         function b64ToBytes(b64) {

@@ -1,0 +1,76 @@
+# Compiles the iOS app on a macOS runner, unsigned, for the simulator. It
+# proves the Xcode project and the Capacitor plugins still build; it does not
+# sign, archive or ship anything, so it needs no secrets and runs on forks.
+#
+# Xcode only runs on macOS, and most of the app's work happens without one.
+# This is where an iOS-only compile error shows up instead of on someone's Mac
+# weeks later.
+name: ios
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - '.github/workflows/ios.yml'
+  pull_request:
+    paths:
+      - 'app/**'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+
+# Read-only: this workflow writes nothing back.
+permissions:
+  contents: read
+
+# A newer push to the same branch makes the running build pointless. macOS
+# minutes cost ten times Linux minutes, so do not finish it.
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # Pinned, like release.yml. Capacitor 8 tests against Xcode 26. Bump
+    # deliberately.
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          # >=22: the Capacitor 8 CLI refuses anything older (see release.yml).
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Build web app
+        working-directory: app
+        run: |
+          npm ci
+          npm run build
+
+      - name: Sync iOS project
+        working-directory: app
+        run: npx cap sync ios
+
+      # cap sync rewrites CapApp-SPM/Package.swift from the installed plugins.
+      # If that changes a committed file, a plugin was added, removed or bumped
+      # without re-running cap sync ios: fail here, with the diff, rather than
+      # build something the repository does not describe.
+      - name: Committed iOS project is in sync
+        run: git diff --exit-code -- app/ios
+
+      - name: Build for the simulator (unsigned)
+        working-directory: app/ios/App
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project App.xcodeproj \
+            -scheme App \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
