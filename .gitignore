@@ -49,6 +49,9 @@ SignalSweep_OLD/
 keystore.properties
 app/android/app/release/
 app/android/keystore*
+*.p12
+*.mobileprovision
+*.cer
 
 # Agent/editor local state
 .claude/
