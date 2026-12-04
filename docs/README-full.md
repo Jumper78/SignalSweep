@@ -18,7 +18,7 @@ This monorepo holds both halves:
 
 - `firmware/` — the firmware for both boards, built with PlatformIO.
 - `app/` — the control app: plain hand-written HTML/CSS/JS wrapped in Vite +
-  Capacitor for Android. (It is **not** React.)
+  Capacitor for Android and iOS. (It is **not** React.)
 
 The two talk over a BLE Nordic UART Service, or over a USB cable — which works
 from a desktop browser and from an Android phone alike. There is no HTTP server
@@ -168,6 +168,10 @@ Two things worth knowing: the phone powers the board, so it is not charging
 while connected; and opening the port resets the board, which is why the app
 briefly shows the boot banner.
 
+An iPhone cannot do this. iOS lets apps talk only to MFi-certified accessories,
+not to a generic CDC/ACM serial device, so the iOS app hides the cable option and
+connects over Bluetooth. Receive-only mode is therefore Android and desktop only.
+
 ### Privacy
 
 See [Threat model](#threat-model) above. Short version: no history, no passive
@@ -265,6 +269,63 @@ npm run build
 npx cap sync android
 npx cap open android      # or: cd android && ./gradlew installDebug
 ```
+
+### Building for iOS
+
+The iOS app is the same web app in a Capacitor shell, like Android, and it does
+everything over **Bluetooth LE**: connect, the live list, settings, Hunt,
+reconnect, survey, export. What it cannot do is the **USB cable** (see
+[Driving it from the phone over USB](#driving-it-from-the-phone-over-usb)), so
+receive-only mode and packet captures streamed to the phone, which need the
+cable, are not available on an iPhone. A capture to the board's SD card starts
+over Bluetooth and downloads over Bluetooth too, only slowly: keep the app in
+front until the download finishes.
+
+There is no App Store or TestFlight build. You need:
+
+- **A Mac with a current Xcode.** Xcode only runs on macOS. On Linux or Windows
+  you can still change the app and run `npx cap sync ios`, but not compile it.
+- **An Apple ID** to sign it. A free one works, but the app then stops starting
+  after **7 days** and has to be installed again from Xcode. A paid Apple
+  Developer Program membership gives one-year provisioning and TestFlight.
+
+```bash
+cd app
+npm ci
+npm run build
+npx cap sync ios
+npx cap open ios          # opens app/ios/App/App.xcodeproj in Xcode
+```
+
+In Xcode: select the **App** target, *Signing & Capabilities*, pick your team
+and, with a free Apple ID, change the bundle identifier
+(`com.signalsweep.app`) to something unique to you. Plug in the iPhone, choose
+it as the run destination and press Run. The first time, iOS refuses to open an
+app from an unknown developer: allow it under *Settings › General › VPN & Device
+Management*, and turn on *Developer Mode* when iOS asks for it. No signing
+material belongs in this repository; Xcode keeps it in your keychain.
+
+Things that differ from Android:
+
+- **Permissions.** iOS asks for Bluetooth the first time you tap Connect, for
+  the camera the first time you log a device, and for location ("While Using
+  the App") the first time something needs one fix. There is no background
+  location and no "Always" permission, by design.
+- **Bluetooth off.** iOS shows its own "Turn on Bluetooth" alert; apps cannot
+  switch the radio on or open the Bluetooth settings page for you.
+- **The board's ID.** iOS never shows apps a Bluetooth address. The app
+  remembers the board by the UUID iOS assigns to it on that phone, which is
+  why the board's `SignalSweep-XXXX` suffix cannot be matched against an
+  address on an iPhone; the name in the picker is what to go by.
+- **Background and screen lock.** The app declares no Bluetooth background
+  mode, just as the Android app runs no foreground service. Once the app is in
+  the background or the screen locks, iOS suspends it within seconds: nothing
+  updates and nothing is logged on the phone, while the board keeps detecting
+  and beeping on its own. Back in front, the app takes the link up again or
+  reconnects.
+- **Files.** Exports, logs, SD-card downloads and the evidence bundle go to the
+  app's Documents folder, which is shared with the **Files** app under *On My
+  iPhone › SignalSweep*. `pull.py --phone` (adb) is Android only.
 
 ---
 
